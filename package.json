@@ -21,9 +21,9 @@
   "dependencies": {
     "@hono/node-server": "^2.1.11",
     "@panva/hpke-noble": "^1.1.9",
-    "hono": "^4.13.23",
+    "hono": "^5.0.0",
     "hpke": "^1.1.10",
-    "ohttp-ts": "^0.7.2"
+    "ohttp-ts": "^0.7.3"
   },
   "devDependencies": {
     "@biomejs/biome": "^2.6.9",
