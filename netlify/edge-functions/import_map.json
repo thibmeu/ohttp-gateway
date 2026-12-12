@@ -5,6 +5,7 @@
 		"ohttp-ts": "npm:ohttp-ts",
 		"ohttp-ts/": "npm:ohttp-ts/",
 		"hpke": "npm:hpke",
-		"@panva/hpke-noble": "npm:@panva/hpke-noble"
+		"@panva/hpke-noble": "npm:@panva/hpke-noble",
+		"@hono/netlify": "npm:@hono/netlify"
 	}
 }

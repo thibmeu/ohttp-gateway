@@ -10,7 +10,7 @@ import {
 	KEM_DHKEM_X25519_HKDF_SHA256,
 } from "hpke";
 import { KeyConfig, MediaType, OHTTPClient } from "ohttp-ts";
-import { describe, expect, it } from "vitest";
+import { afterEach, describe, expect, it, vi } from "vitest";
 import { createApp } from "../src/gateway.ts";
 import { deriveKeyConfigs } from "../src/keyConfig.ts";
 
@@ -94,6 +94,77 @@ describe("gateway", () => {
 			expect(await inner.text()).toBe("hello from target");
 		},
 	);
+});
+
+async function roundTrip(
+	app: Awaited<ReturnType<typeof makeApp>>,
+	url: string,
+) {
+	const { keyConfigs } = await deriveKeyConfigs(seed);
+	const x25519 = keyConfigs.find((c) => c.kemId === KEM_X25519);
+	if (!x25519) throw new Error("missing X25519 key config");
+	const client = new OHTTPClient(
+		new CipherSuite(
+			KEM_DHKEM_X25519_HKDF_SHA256,
+			KDF_HKDF_SHA256,
+			AEAD_AES_128_GCM,
+		),
+		x25519,
+	);
+	const { init, context } = await client.encapsulateRequest(new Request(url));
+	const res = await app.fetch(new Request("https://gw/ohttp", init));
+	expect(res.status).toBe(200);
+	return context.decapsulateResponse(res);
+}
+
+describe("forwarding", () => {
+	afterEach(() => vi.unstubAllGlobals());
+
+	it("does not follow redirects and pins the target origin", async () => {
+		let seen: Request | undefined;
+		vi.stubGlobal("fetch", async (req: Request) => {
+			seen = req;
+			return new Response(null, {
+				status: 302,
+				headers: { Location: "https://elsewhere.example/" },
+			});
+		});
+		const app = await makeApp();
+
+		const inner = await roundTrip(app, "http://evil.example:8080/path?q=1");
+		expect(inner.status).toBe(302);
+		expect(inner.headers.get("location")).toBe("https://elsewhere.example/");
+		expect(seen?.redirect).toBe("manual");
+		expect(seen?.url).toBe("https://target.example/path?q=1");
+	});
+
+	it("keeps CORS headers on preflight and responses", async () => {
+		const app = await makeApp();
+		const preflight = await app.fetch(
+			new Request("https://gw/ohttp", {
+				method: "OPTIONS",
+				headers: {
+					Origin: "https://client.example",
+					"Access-Control-Request-Method": "POST",
+				},
+			}),
+		);
+		expect(preflight.headers.get("access-control-allow-origin")).toBe("*");
+		expect(preflight.headers.get("access-control-allow-methods")).toBe(
+			"GET,POST,OPTIONS",
+		);
+		expect(preflight.headers.get("access-control-max-age")).toBe("86400");
+
+		const res = await app.fetch(
+			new Request("https://gw/ohttp-config", {
+				headers: { Origin: "https://client.example" },
+			}),
+		);
+		expect(res.headers.get("access-control-allow-origin")).toBe("*");
+		expect(res.headers.get("access-control-expose-headers")).toBe(
+			"Incremental",
+		);
+	});
 });
 
 describe.each(["native", "workers"] as const)(

@@ -235,17 +235,23 @@ async function forwardToTarget(
 	if (cf?.asOrganization) headers.set("X-Forwarded-ASN", cf.asOrganization);
 
 	// When a fetcher (service binding) is supplied, the inner URL is used as-is.
-	// Otherwise, rewrite the host to the configured target.
+	// Otherwise, pin the client-chosen URL to the configured target's origin.
 	const targetUrl = new URL(innerRequest.url);
 	if (config.fetcher === undefined && config.targetUrl) {
-		targetUrl.host = new URL(config.targetUrl).host;
+		const origin = new URL(config.targetUrl);
+		targetUrl.protocol = origin.protocol;
+		targetUrl.host = origin.host;
+		targetUrl.port = origin.port;
 	}
 
+	// Never follow redirects: a 3xx goes back to the client encapsulated, so the
+	// target cannot send the gateway to another origin.
 	return fetcher(
 		new Request(targetUrl.toString(), {
 			method: innerRequest.method,
 			headers,
 			body: innerRequest.body,
+			redirect: "manual",
 		}),
 	);
 }
